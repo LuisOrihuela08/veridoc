@@ -1,0 +1,186 @@
+name: VeriDoc CD (Deploy / Destroy)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Acción a ejecutar sobre la infraestructura AWS"
+        required: true
+        type: choice
+        default: deploy
+        options:
+          - deploy
+          - destroy
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  TF_WORKING_DIR: infra/terraform
+
+jobs:
+  terraform-and-deploy:
+    name: "AWS ${{ inputs.action }}"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - name: Ensure Terraform Remote State S3 Bucket exists
+        id: state_bucket
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          BUCKET_NAME="${{ secrets.TF_STATE_BUCKET }}"
+          if [ -z "$BUCKET_NAME" ]; then
+            BUCKET_NAME="veridoc-tfstate-${ACCOUNT_ID}-${AWS_REGION}"
+          fi
+          echo "bucket=${BUCKET_NAME}" >> "$GITHUB_OUTPUT"
+
+          if ! aws s3api head-bucket --bucket "$BUCKET_NAME" 2>/dev/null; then
+            echo "Creando bucket para Terraform state: $BUCKET_NAME"
+            if [ "$AWS_REGION" = "us-east-1" ]; then
+              aws s3api create-bucket --bucket "$BUCKET_NAME"
+            else
+              aws s3api create-bucket --bucket "$BUCKET_NAME" \
+                --create-bucket-configuration LocationConstraint="$AWS_REGION"
+            fi
+            aws s3api put-bucket-versioning --bucket "$BUCKET_NAME" \
+              --versioning-configuration Status=Enabled
+          fi
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ steps.state_bucket.outputs.bucket }}" \
+            -backend-config="key=veridoc/prod/terraform.tfstate" \
+            -backend-config="region=${{ env.AWS_REGION }}"
+
+      # ========================================================================
+      # ACCIÓN: DEPLOY (Terraform Apply + Docker Push ECR + EC2 vía AWS SSM)
+      # ========================================================================
+      - name: Terraform Apply
+        if: ${{ inputs.action == 'deploy' }}
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_aws_region: ${{ env.AWS_REGION }}
+          TF_VAR_groq_api_key: ${{ secrets.GROQ_API_KEY }}
+          TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
+          TF_VAR_cors_allowed_origins: ${{ vars.CORS_ALLOWED_ORIGINS || '["http://localhost:5173"]' }}
+        run: terraform apply -auto-approve
+
+      - name: Capture Terraform Outputs
+        if: ${{ inputs.action == 'deploy' }}
+        id: tf_out
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          echo "ecr_repo_url=$(terraform output -raw ecr_repository_url)" >> "$GITHUB_OUTPUT"
+          echo "ec2_instance_id=$(terraform output -raw ec2_instance_id)" >> "$GITHUB_OUTPUT"
+          echo "api_https_url=$(terraform output -raw api_https_url)" >> "$GITHUB_OUTPUT"
+          echo "s3_bucket=$(terraform output -raw s3_bucket_name)" >> "$GITHUB_OUTPUT"
+
+      - name: Login to Amazon ECR
+        if: ${{ inputs.action == 'deploy' }}
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and Push Backend Docker Image to ECR
+        if: ${{ inputs.action == 'deploy' }}
+        working-directory: backend
+        run: |
+          ECR_REPO="${{ steps.tf_out.outputs.ecr_repo_url }}"
+          IMAGE_TAG="${{ github.sha }}"
+          docker build -t "${ECR_REPO}:${IMAGE_TAG}" -t "${ECR_REPO}:latest" .
+          docker push "${ECR_REPO}:${IMAGE_TAG}"
+          docker push "${ECR_REPO}:latest"
+
+      - name: Wait for EC2 SSM Agent to come Online
+        if: ${{ inputs.action == 'deploy' }}
+        run: |
+          INSTANCE_ID="${{ steps.tf_out.outputs.ec2_instance_id }}"
+          echo "Esperando a que la instancia $INSTANCE_ID aparezca Online en AWS SSM..."
+          for i in $(seq 1 30); do
+            STATUS=$(aws ssm describe-instance-information \
+              --filters "Key=InstanceIds,Values=${INSTANCE_ID}" \
+              --query "InstanceInformationList[0].PingStatus" \
+              --output text 2>/dev/null || echo "None")
+            if [ "$STATUS" = "Online" ]; then
+              echo "SSM Agent Online!"
+              exit 0
+            fi
+            echo "Intento $i/30: estado=$STATUS, esperando 10s..."
+            sleep 10
+          done
+          echo "Timeout esperando a que EC2 registre en SSM."
+          exit 1
+
+      - name: Deploy Container on EC2 via AWS SSM Send-Command (Zero SSH)
+        if: ${{ inputs.action == 'deploy' }}
+        run: |
+          INSTANCE_ID="${{ steps.tf_out.outputs.ec2_instance_id }}"
+          IMAGE_TAG="${{ github.sha }}"
+
+          CMD_ID=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "VeriDoc deploy ${IMAGE_TAG}" \
+            --parameters "commands=[\"/opt/veridoc/deploy.sh ${IMAGE_TAG}\"]" \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "SSM CommandId: $CMD_ID"
+          aws ssm wait command-executed --command-id "$CMD_ID" --instance-id "$INSTANCE_ID"
+
+          aws ssm get-command-invocation \
+            --command-id "$CMD_ID" \
+            --instance-id "$INSTANCE_ID" \
+            --query "{Status:Status,StdOut:StandardOutputContent,StdErr:StandardErrorContent}"
+
+      - name: Write Deploy Summary
+        if: ${{ inputs.action == 'deploy' }}
+        run: |
+          {
+            echo "## VeriDoc desplegado correctamente en AWS"
+            echo ""
+            echo "- **API HTTPS (CloudFront → EC2:8080):** \`${{ steps.tf_out.outputs.api_https_url }}\`"
+            echo "- **Swagger UI:** \`${{ steps.tf_out.outputs.api_https_url }}/swagger-ui-custom.html\`"
+            echo "- **EC2 Instance ID (SSM):** \`${{ steps.tf_out.outputs.ec2_instance_id }}\`"
+            echo "- **S3 Bucket:** \`${{ steps.tf_out.outputs.s3_bucket }}\`"
+            echo ""
+            echo "> Configura \`VITE_API_BASE_URL=${{ steps.tf_out.outputs.api_https_url }}\` en **AWS Amplify Hosting**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # ========================================================================
+      # ACCIÓN: DESTROY (Destrucción completa de recursos AWS → $0)
+      # ========================================================================
+      - name: Terraform Destroy
+        if: ${{ inputs.action == 'destroy' }}
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_aws_region: ${{ env.AWS_REGION }}
+          TF_VAR_groq_api_key: ${{ secrets.GROQ_API_KEY || 'destroy-placeholder' }}
+          TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL || '' }}
+          TF_VAR_cors_allowed_origins: ${{ vars.CORS_ALLOWED_ORIGINS || '["http://localhost:5173"]' }}
+        run: terraform destroy -auto-approve
+
+      - name: Write Destroy Summary
+        if: ${{ inputs.action == 'destroy' }}
+        run: |
+          {
+            echo "## Infraestructura de VeriDoc destruida correctamente"
+            echo "Todos los recursos de AWS gestionados por Terraform fueron eliminados."
+          } >> "$GITHUB_STEP_SUMMARY"

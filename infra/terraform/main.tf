@@ -1,6 +1,9 @@
 terraform {
   required_version = ">= 1.6.0"
 
+  # Configurado dinámicamente en cd.yml vía -backend-config para que deploy y destroy compartan el mismo estado
+  backend "s3" {}
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
