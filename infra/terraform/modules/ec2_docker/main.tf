@@ -197,13 +197,13 @@ resource "aws_instance" "backend" {
   }
 
   user_data = templatefile("${path.module}/user_data.sh.tftpl", {
-    aws_region            = var.aws_region
-    ecr_repository_url    = var.ecr_repository_url
-    s3_bucket_name        = var.s3_bucket_name
-    sqs_queue_name        = var.sqs_queue_name
-    dynamodb_table_name   = var.dynamodb_table_name
-    cors_allowed_origins  = join(",", var.cors_allowed_origins)
-    groq_ssm_param_name   = aws_ssm_parameter.groq_api_key.name
+    aws_region           = var.aws_region
+    ecr_repository_url   = var.ecr_repository_url
+    s3_bucket_name       = var.s3_bucket_name
+    sqs_queue_name       = var.sqs_queue_name
+    dynamodb_table_name  = var.dynamodb_table_name
+    cors_allowed_origins = join(",", var.cors_allowed_origins)
+    groq_ssm_param_name  = aws_ssm_parameter.groq_api_key.name
   })
 
   user_data_replace_on_change = false
