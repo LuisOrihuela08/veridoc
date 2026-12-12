@@ -1,0 +1,210 @@
+{
+  "Comment": "VeriDoc IDP - Orquestación de procesamiento de documentos con patrón waitForTaskToken",
+  "StartAt": "ExtractMetadata",
+  "States": {
+    "ExtractMetadata": {
+      "Type": "Pass",
+      "Parameters": {
+        "bucket.$": "$.bucket",
+        "key.$": "$.key",
+        "documentId.$": "States.ArrayGetItem(States.StringSplit($.key, '/'), 1)",
+        "executionArn.$": "$$.Execution.Id"
+      },
+      "Next": "MarkProcessing"
+    },
+    "MarkProcessing": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${dynamodb_table_name}",
+        "Key": {
+          "documentId": {
+            "S.$": "$.documentId"
+          }
+        },
+        "UpdateExpression": "SET #status = :status, executionArn = :execArn, updatedAt = :updatedAt",
+        "ExpressionAttributeNames": {
+          "#status": "status"
+        },
+        "ExpressionAttributeValues": {
+          ":status": {
+            "S": "PROCESSING"
+          },
+          ":execArn": {
+            "S.$": "$.executionArn"
+          },
+          ":updatedAt": {
+            "S.$": "$$.State.EnteredTime"
+          }
+        }
+      },
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.errorInfo",
+          "Next": "MarkFailed"
+        }
+      ],
+      "Next": "ProcessDocumentViaSQS"
+    },
+    "ProcessDocumentViaSQS": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+      "TimeoutSeconds": 300,
+      "Parameters": {
+        "QueueUrl": "${sqs_queue_url}",
+        "MessageBody": {
+          "taskToken.$": "$$.Task.Token",
+          "documentId.$": "$.documentId",
+          "bucket.$": "$.bucket",
+          "key.$": "$.key"
+        }
+      },
+      "ResultPath": "$.processingResult",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.errorInfo",
+          "Next": "MarkFailed"
+        }
+      ],
+      "Next": "CheckValidation"
+    },
+    "CheckValidation": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.processingResult.validationStatus",
+          "StringEquals": "VALIDATED",
+          "Next": "MarkValidated"
+        },
+        {
+          "Variable": "$.processingResult.validationStatus",
+          "StringEquals": "NEEDS_MANUAL_REVIEW",
+          "Next": "PublishManualReviewAlert"
+        }
+      ],
+      "Default": "MarkFailed"
+    },
+    "MarkValidated": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${dynamodb_table_name}",
+        "Key": {
+          "documentId": {
+            "S.$": "$.documentId"
+          }
+        },
+        "UpdateExpression": "SET #status = :status, updatedAt = :updatedAt",
+        "ExpressionAttributeNames": {
+          "#status": "status"
+        },
+        "ExpressionAttributeValues": {
+          ":status": {
+            "S": "VALIDATED"
+          },
+          ":updatedAt": {
+            "S.$": "$$.State.EnteredTime"
+          }
+        }
+      },
+      "ResultPath": null,
+      "End": true
+    },
+    "PublishManualReviewAlert": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${sns_topic_arn}",
+        "Subject": "VeriDoc: Documento requiere revision manual",
+        "Message.$": "States.Format('El documento {} (s3://{}/{}) requiere revision manual. Discrepancias: {}', $.documentId, $.bucket, $.key, States.JsonToString($.processingResult.discrepancies))"
+      },
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.errorInfo",
+          "Next": "MarkFailed"
+        }
+      ],
+      "Next": "MarkNeedsManualReview"
+    },
+    "MarkNeedsManualReview": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${dynamodb_table_name}",
+        "Key": {
+          "documentId": {
+            "S.$": "$.documentId"
+          }
+        },
+        "UpdateExpression": "SET #status = :status, updatedAt = :updatedAt",
+        "ExpressionAttributeNames": {
+          "#status": "status"
+        },
+        "ExpressionAttributeValues": {
+          ":status": {
+            "S": "NEEDS_MANUAL_REVIEW"
+          },
+          ":updatedAt": {
+            "S.$": "$$.State.EnteredTime"
+          }
+        }
+      },
+      "ResultPath": null,
+      "End": true
+    },
+    "MarkFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::dynamodb:updateItem",
+      "Parameters": {
+        "TableName": "${dynamodb_table_name}",
+        "Key": {
+          "documentId": {
+            "S.$": "$.documentId"
+          }
+        },
+        "UpdateExpression": "SET #status = :status, errorMessage = :errMsg, updatedAt = :updatedAt",
+        "ExpressionAttributeNames": {
+          "#status": "status"
+        },
+        "ExpressionAttributeValues": {
+          ":status": {
+            "S": "FAILED"
+          },
+          ":errMsg": {
+            "S.$": "States.JsonToString($.errorInfo)"
+          },
+          ":updatedAt": {
+            "S.$": "$$.State.EnteredTime"
+          }
+        }
+      },
+      "ResultPath": null,
+      "Next": "SendFailureToDLQ"
+    },
+    "SendFailureToDLQ": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sqs:sendMessage",
+      "Parameters": {
+        "QueueUrl": "${sqs_dlq_url}",
+        "MessageBody": {
+          "documentId.$": "$.documentId",
+          "bucket.$": "$.bucket",
+          "key.$": "$.key",
+          "errorInfo.$": "$.errorInfo"
+        }
+      },
+      "ResultPath": null,
+      "Next": "FailExecution"
+    },
+    "FailExecution": {
+      "Type": "Fail",
+      "Error": "DocumentProcessingFailed",
+      "Cause": "El procesamiento del documento fallo y el detalle fue enviado a la DLQ"
+    }
+  }
+}

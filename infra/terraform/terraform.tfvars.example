@@ -1,0 +1,7 @@
+# Copiar a terraform.tfvars (ignorado por Git) solo si despliegas manualmente desde tu PC
+aws_region           = "us-east-1"
+environment          = "prod"
+instance_type        = "c7i-flex.large"
+groq_api_key         = "gsk_REEMPLAZA_CON_TU_GROQ_API_KEY"
+alert_email          = "tu-correo@ejemplo.com"
+cors_allowed_origins = ["https://main.tu-app.amplifyapp.com", "http://localhost:5173"]

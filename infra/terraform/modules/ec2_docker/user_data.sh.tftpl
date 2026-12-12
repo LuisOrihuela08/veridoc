@@ -1,0 +1,58 @@
+#!/bin/bash
+set -euo pipefail
+
+# 1. Instalar Docker en Amazon Linux 2023
+dnf update -y
+dnf install -y docker awscli
+systemctl enable --now docker
+
+# 2. Crear script reutilizable de despliegue (invocado en boot y por GitHub Actions via AWS SSM)
+mkdir -p /opt/veridoc
+
+cat <<'SCRIPT' > /opt/veridoc/deploy.sh
+#!/bin/bash
+set -euo pipefail
+
+IMAGE_TAG="$${1:-latest}"
+AWS_REGION="${aws_region}"
+ECR_REPO_URL="${ecr_repository_url}"
+ECR_REGISTRY="$${ECR_REPO_URL%%/*}"
+
+echo "=== [VeriDoc] Autenticando Docker en Amazon ECR ==="
+aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+
+echo "=== [VeriDoc] Leyendo GROQ_API_KEY desde SSM Parameter Store ==="
+GROQ_API_KEY=$(aws ssm get-parameter \
+  --name "${groq_ssm_param_name}" \
+  --with-decryption \
+  --region "$AWS_REGION" \
+  --query "Parameter.Value" \
+  --output text)
+
+echo "=== [VeriDoc] Descargando imagen $${ECR_REPO_URL}:$${IMAGE_TAG} ==="
+docker pull "$${ECR_REPO_URL}:$${IMAGE_TAG}"
+
+echo "=== [VeriDoc] Reiniciando contenedor veridoc-backend ==="
+docker rm -f veridoc-backend 2>/dev/null || true
+
+docker run -d \
+  --name veridoc-backend \
+  --restart unless-stopped \
+  -p 8080:8080 \
+  -e SPRING_PROFILES_ACTIVE=prod \
+  -e AWS_REGION="$AWS_REGION" \
+  -e VERIDOC_S3_BUCKET="${s3_bucket_name}" \
+  -e VERIDOC_SQS_QUEUE="${sqs_queue_name}" \
+  -e VERIDOC_DYNAMODB_TABLE="${dynamodb_table_name}" \
+  -e VERIDOC_CORS_ALLOWED_ORIGINS="${cors_allowed_origins}" \
+  -e GROQ_API_KEY="$GROQ_API_KEY" \
+  "$${ECR_REPO_URL}:$${IMAGE_TAG}"
+
+docker image prune -f
+echo "=== [VeriDoc] Contenedor desplegado correctamente ==="
+SCRIPT
+
+chmod +x /opt/veridoc/deploy.sh
+
+# 3. Intentar arranque inicial si la imagen ya existe en ECR (no falla si cd.yml hace push justo despues)
+/opt/veridoc/deploy.sh latest || echo "Imagen aun no disponible en ECR; esperando despliegue via SSM."
