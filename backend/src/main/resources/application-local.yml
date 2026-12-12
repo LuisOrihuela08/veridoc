@@ -11,8 +11,8 @@ spring:
         path-style-access-enabled: true
   ai:
     openai:
-      # Ollama expone una API compatible con OpenAI en /v1
-      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      # Ollama expone una API compatible con OpenAI en /v1/chat/completions
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434/v1}
       api-key: ollama-local-dummy-key
       chat:
         options:
@@ -23,3 +23,9 @@ veridoc:
   aws:
     mock-textract: true
     mock-step-functions: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui-custom.html
+server:
+  forward-headers-strategy: framework

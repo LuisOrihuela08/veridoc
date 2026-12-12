@@ -6,6 +6,7 @@ spring:
   ai:
     openai:
       chat:
+        completions-path: /chat/completions
         options:
           temperature: 0.0
 
