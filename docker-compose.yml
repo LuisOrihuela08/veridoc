@@ -1,0 +1,28 @@
+services:
+  localstack:
+    image: localstack/localstack:latest
+    container_name: veridoc-localstack
+    ports:
+      - "${LOCALSTACK_PORT:-4566}:4566"
+    environment:
+      - LOCALSTACK_AUTH_TOKEN=${LOCALSTACK_AUTH_TOKEN:-}
+      - SERVICES=${LOCALSTACK_SERVICES:-s3,sqs,dynamodb}
+      - DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-test}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-test}
+    volumes:
+      - "./localstack-init/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh"
+      - "localstack_data:/var/lib/localstack"
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: veridoc-ollama
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - "ollama_data:/root/.ollama"
+
+volumes:
+  localstack_data:
+  ollama_data:

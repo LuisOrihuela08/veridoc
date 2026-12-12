@@ -1,0 +1,32 @@
+# Environment files (mantener .env.example en Git)
+.env
+.env.*
+!.env.example
+
+# IDEs & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Java / Maven / Gradle
+backend/target/
+backend/build/
+*.log
+
+# Frontend / Node
+frontend/node_modules/
+frontend/dist/
+
+# Terraform
+infra/terraform/.terraform/
+infra/terraform/**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json
+.terraform.lock.hcl

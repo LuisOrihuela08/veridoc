@@ -1,0 +1,25 @@
+spring:
+  cloud:
+    aws:
+      region:
+        static: us-east-1
+      credentials:
+        access-key: test
+        secret-key: test
+      endpoint: http://localhost:4566
+      s3:
+        path-style-access-enabled: true
+  ai:
+    openai:
+      # Ollama expone una API compatible con OpenAI en /v1
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      api-key: ollama-local-dummy-key
+      chat:
+        options:
+          model: ${OLLAMA_MODEL:llama3.2}
+          temperature: 0.0
+
+veridoc:
+  aws:
+    mock-textract: true
+    mock-step-functions: true
