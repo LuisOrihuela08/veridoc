@@ -83,15 +83,14 @@ Configura los siguientes **Secrets** y **Variables** en tu repositorio de GitHub
 
 | Tipo | Nombre | Descripción |
 |---|---|---|
-| Secret | `AWS_ACCESS_KEY_ID` | Credencial IAM para Terraform, ECR y SSM |
+| Secret | `AWS_ACCESS_KEY_ID` | Credencial IAM para Terraform, ECR, Amplify y SSM |
 | Secret | `AWS_SECRET_ACCESS_KEY` | Secreto IAM correspondiente |
 | Secret | `GROQ_API_KEY` | API Key gratuita de Groq (se guarda en AWS SSM Parameter Store `SecureString`) |
 | Secret | `ALERT_EMAIL` | *(Opcional)* Correo para alertas SNS de revisión manual |
-| Variable | `AWS_REGION` | Región AWS (por defecto `us-east-1`) |
-| Variable | `CORS_ALLOWED_ORIGINS` | JSON array con URL de Amplify, ej. `["https://main.xxx.amplifyapp.com","http://localhost:5173"]` |
+| Variable | `AWS_REGION` | *(Opcional)* Región AWS (por defecto `us-east-1`) |
 
-### Cómo desplegar o destruir
+### Cómo desplegar o destruir (100% automatizado, sin tokens extra)
 1. Ve a la pestaña **Actions → VeriDoc CD (Deploy / Destroy) → Run workflow**.
-2. Selecciona **`deploy`** para crear toda la infraestructura, subir la imagen a ECR y desplegar el contenedor en EC2 vía AWS SSM (sin SSH).
-3. Copia la URL `api_https_url` del resumen del job y configúrala como `VITE_API_BASE_URL` en **AWS Amplify Hosting**.
+2. Selecciona **`deploy`**: Terraform crea **todo** (DynamoDB, SQS/DLQ, SNS, S3, EventBridge, Step Functions, ECR, EC2, CloudFront HTTPS y **AWS Amplify**), despliega el backend en EC2 vía AWS SSM, compila el frontend con `VITE_API_BASE_URL` apuntando a CloudFront y sube el ZIP directamente a Amplify.
+3. Abre el **Summary** del workflow para obtener las URLs HTTPS de **Amplify (Frontend)** y **CloudFront (API)**.
 4. Cuando quieras apagar el entorno para evitar costos, ejecuta el mismo workflow eligiendo **`destroy`**.

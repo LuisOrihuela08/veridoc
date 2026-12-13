@@ -1,6 +1,16 @@
 output "api_https_url" {
-  description = "URL HTTPS de CloudFront para configurar VITE_API_BASE_URL en AWS Amplify"
+  description = "URL HTTPS de CloudFront para el backend"
   value       = module.cloudfront_api.api_base_url
+}
+
+output "frontend_https_url" {
+  description = "URL HTTPS pública del frontend desplegado en AWS Amplify"
+  value       = module.amplify_frontend.frontend_url
+}
+
+output "amplify_app_id" {
+  description = "ID de la aplicación en AWS Amplify"
+  value       = module.amplify_frontend.app_id
 }
 
 output "cloudfront_distribution_id" {

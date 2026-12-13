@@ -81,7 +81,7 @@ jobs:
           TF_VAR_aws_region: ${{ env.AWS_REGION }}
           TF_VAR_groq_api_key: ${{ secrets.GROQ_API_KEY }}
           TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
-          TF_VAR_cors_allowed_origins: ${{ vars.CORS_ALLOWED_ORIGINS || '["http://localhost:5173"]' }}
+          TF_VAR_cors_allowed_origins: ${{ vars.CORS_ALLOWED_ORIGINS || '["https://*.amplifyapp.com","http://localhost:5173"]' }}
         run: terraform apply -auto-approve
 
       - name: Capture Terraform Outputs
@@ -92,6 +92,8 @@ jobs:
           echo "ecr_repo_url=$(terraform output -raw ecr_repository_url)" >> "$GITHUB_OUTPUT"
           echo "ec2_instance_id=$(terraform output -raw ec2_instance_id)" >> "$GITHUB_OUTPUT"
           echo "api_https_url=$(terraform output -raw api_https_url)" >> "$GITHUB_OUTPUT"
+          echo "frontend_https_url=$(terraform output -raw frontend_https_url)" >> "$GITHUB_OUTPUT"
+          echo "amplify_app_id=$(terraform output -raw amplify_app_id)" >> "$GITHUB_OUTPUT"
           echo "s3_bucket=$(terraform output -raw s3_bucket_name)" >> "$GITHUB_OUTPUT"
 
       - name: Login to Amazon ECR
@@ -150,18 +152,50 @@ jobs:
             --instance-id "$INSTANCE_ID" \
             --query "{Status:Status,StdOut:StandardOutputContent,StdErr:StandardErrorContent}"
 
+      - name: Set up Node.js 22 for Frontend Build
+        if: ${{ inputs.action == 'deploy' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build and Deploy Frontend ZIP directly to AWS Amplify
+        if: ${{ inputs.action == 'deploy' }}
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ steps.tf_out.outputs.api_https_url }}
+        run: |
+          npm ci
+          npm run build
+          (cd dist && zip -r ../frontend-dist.zip .)
+
+          DEPLOYMENT=$(aws amplify create-deployment \
+            --app-id "${{ steps.tf_out.outputs.amplify_app_id }}" \
+            --branch-name "main" \
+            --output json)
+
+          JOB_ID=$(echo "$DEPLOYMENT" | jq -r '.jobId')
+          UPLOAD_URL=$(echo "$DEPLOYMENT" | jq -r '.zipUploadUrl')
+
+          curl -fsSL -T frontend-dist.zip "$UPLOAD_URL"
+
+          aws amplify start-deployment \
+            --app-id "${{ steps.tf_out.outputs.amplify_app_id }}" \
+            --branch-name "main" \
+            --job-id "$JOB_ID"
+
       - name: Write Deploy Summary
         if: ${{ inputs.action == 'deploy' }}
         run: |
           {
             echo "## VeriDoc desplegado correctamente en AWS"
             echo ""
+            echo "- **Frontend HTTPS (AWS Amplify):** \`${{ steps.tf_out.outputs.frontend_https_url }}\`"
             echo "- **API HTTPS (CloudFront → EC2:8080):** \`${{ steps.tf_out.outputs.api_https_url }}\`"
             echo "- **Swagger UI:** \`${{ steps.tf_out.outputs.api_https_url }}/swagger-ui-custom.html\`"
             echo "- **EC2 Instance ID (SSM):** \`${{ steps.tf_out.outputs.ec2_instance_id }}\`"
             echo "- **S3 Bucket:** \`${{ steps.tf_out.outputs.s3_bucket }}\`"
-            echo ""
-            echo "> Configura \`VITE_API_BASE_URL=${{ steps.tf_out.outputs.api_https_url }}\` en **AWS Amplify Hosting**."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # ========================================================================
@@ -174,7 +208,7 @@ jobs:
           TF_VAR_aws_region: ${{ env.AWS_REGION }}
           TF_VAR_groq_api_key: ${{ secrets.GROQ_API_KEY || 'destroy-placeholder' }}
           TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL || '' }}
-          TF_VAR_cors_allowed_origins: ${{ vars.CORS_ALLOWED_ORIGINS || '["http://localhost:5173"]' }}
+          TF_VAR_cors_allowed_origins: ${{ vars.CORS_ALLOWED_ORIGINS || '["https://*.amplifyapp.com","http://localhost:5173"]' }}
         run: terraform destroy -auto-approve
 
       - name: Write Destroy Summary

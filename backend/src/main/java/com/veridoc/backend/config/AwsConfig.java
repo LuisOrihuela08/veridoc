@@ -58,13 +58,13 @@ public class AwsConfig {
 
     @Bean
     public WebMvcConfigurer corsConfigurer(
-            @Value("${veridoc.cors.allowed-origins:http://localhost:5173,http://localhost:3000}") String[] allowedOrigins
+            @Value("${veridoc.cors.allowed-origins:http://localhost:5173,http://localhost:3000,https://*.amplifyapp.com}") String[] allowedOrigins
     ) {
         return new WebMvcConfigurer() {
             @Override
             public void addCorsMappings(CorsRegistry registry) {
                 registry.addMapping("/api/**")
-                        .allowedOrigins(allowedOrigins)
+                        .allowedOriginPatterns(allowedOrigins)
                         .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                         .allowedHeaders("*");
             }

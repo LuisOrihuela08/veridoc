@@ -118,3 +118,13 @@ module "cloudfront_api" {
   ec2_public_dns = module.ec2_docker.public_dns
   tags           = local.common_tags
 }
+
+# ==============================================================================
+# 4. Frontend Hosting: AWS Amplify (despliegue directo ZIP desde cd.yml, sin PAT)
+# ==============================================================================
+module "amplify_frontend" {
+  source       = "./modules/amplify_frontend"
+  project_name = var.project_name
+  branch_name  = var.amplify_branch_name
+  tags         = local.common_tags
+}

@@ -41,7 +41,13 @@ variable "alert_email" {
 }
 
 variable "cors_allowed_origins" {
-  description = "Orígenes permitidos por CORS (URL de AWS Amplify + localhost para pruebas)"
+  description = "Orígenes permitidos por CORS (soporta wildcard https://*.amplifyapp.com en S3 y Spring Boot)"
   type        = list(string)
-  default     = ["http://localhost:5173"]
+  default     = ["https://*.amplifyapp.com", "http://localhost:5173"]
+}
+
+variable "amplify_branch_name" {
+  description = "Nombre de la rama a desplegar en AWS Amplify"
+  type        = string
+  default     = "main"
 }
