@@ -1,6 +1,19 @@
 import { useState } from 'react';
-import { AlertTriangle, Check, CheckCircle2, Copy, Download, Loader2, XCircle } from 'lucide-react';
-import { copyInvoiceJson, exportSingleInvoiceToCsv } from '../utils/exportUtils';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  XCircle,
+} from 'lucide-react';
+import {
+  copyInvoiceJson,
+  exportSingleInvoiceToCsv,
+  exportSingleInvoiceToExcel,
+} from '../utils/exportUtils';
 
 function formatMoney(amount, currency) {
   if (amount === null || amount === undefined) return '—';
@@ -118,11 +131,19 @@ export default function InvoiceDetailsForm({ document, onApprove, isApproving })
                 </button>
                 <button
                   type="button"
+                  onClick={() => exportSingleInvoiceToExcel(document)}
+                  className="inline-flex items-center gap-1 rounded-md border border-[#3ecf8e]/35 bg-[#0d281e] px-2.5 py-1 text-[11px] font-medium text-[#3ecf8e] transition hover:bg-[#3ecf8e] hover:text-[#0a0a0a]"
+                >
+                  <FileSpreadsheet className="h-3 w-3" />
+                  Excel (.xlsx)
+                </button>
+                <button
+                  type="button"
                   onClick={() => exportSingleInvoiceToCsv(document)}
                   className="inline-flex items-center gap-1 rounded-md border border-[#262626] bg-[#161616] px-2.5 py-1 text-[11px] font-medium text-neutral-300 transition hover:border-[#3ecf8e]/50 hover:text-[#3ecf8e]"
                 >
                   <Download className="h-3 w-3" />
-                  CSV Excel
+                  CSV
                 </button>
               </div>
             </div>

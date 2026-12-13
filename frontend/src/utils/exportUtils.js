@@ -1,3 +1,5 @@
+import * as XLSX from 'xlsx';
+
 function escapeCsv(value) {
   if (value === null || value === undefined) return '';
   const str = String(value);
@@ -20,6 +22,124 @@ function triggerCsvDownload(csvContent, fileName) {
   URL.revokeObjectURL(url);
 }
 
+function autoFitColumns(rows) {
+  if (!rows || rows.length === 0) return [];
+  const headers = Object.keys(rows[0]);
+  return headers.map((header) => {
+    const maxLen = rows.reduce((max, row) => {
+      const val = row[header] !== null && row[header] !== undefined ? String(row[header]) : '';
+      return Math.max(max, val.length);
+    }, header.length);
+    return { wch: Math.min(Math.max(maxLen + 3, 12), 48) };
+  });
+}
+
+function toNumberOrEmpty(value) {
+  if (value === null || value === undefined || value === '') return '';
+  const num = Number(value);
+  return Number.isNaN(num) ? value : num;
+}
+
+// =============================================================================
+// Exportación a Excel nativo (.xlsx) con hojas separadas y anchos ajustados
+// =============================================================================
+export function exportDocumentsToExcel(documents) {
+  const summaryRows = documents.map((doc) => {
+    const inv = doc.invoiceData || {};
+    return {
+      Estado: doc.status || '',
+      Archivo: doc.fileName || '',
+      Proveedor: inv.supplierName || '',
+      'RUC / Tax ID': inv.supplierTaxId || '',
+      'N° Comprobante': inv.invoiceNumber || '',
+      'Fecha Emisión': inv.issueDate || '',
+      Moneda: inv.currency || '',
+      Subtotal: toNumberOrEmpty(inv.subtotal),
+      Impuestos: toNumberOrEmpty(inv.taxAmount),
+      Total: toNumberOrEmpty(inv.totalAmount),
+      Discrepancias: (doc.discrepancies || []).join(' | '),
+      'Document ID': doc.documentId || '',
+    };
+  });
+
+  const itemRows = [];
+  for (const doc of documents) {
+    const inv = doc.invoiceData;
+    if (!inv?.items?.length) continue;
+    for (const item of inv.items) {
+      itemRows.push({
+        'N° Comprobante': inv.invoiceNumber || '',
+        Proveedor: inv.supplierName || '',
+        Moneda: inv.currency || '',
+        Descripción: item.description || '',
+        Cantidad: toNumberOrEmpty(item.quantity),
+        'Precio Unitario': toNumberOrEmpty(item.unitPrice),
+        'Total Línea': toNumberOrEmpty(item.lineTotal),
+      });
+    }
+  }
+
+  const workbook = XLSX.utils.book_new();
+
+  const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+  summarySheet['!cols'] = autoFitColumns(summaryRows);
+  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Facturas');
+
+  if (itemRows.length > 0) {
+    const itemsSheet = XLSX.utils.json_to_sheet(itemRows);
+    itemsSheet['!cols'] = autoFitColumns(itemRows);
+    XLSX.utils.book_append_sheet(workbook, itemsSheet, 'Detalle Items');
+  }
+
+  const stamp = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(workbook, `veridoc-facturas-${stamp}.xlsx`);
+}
+
+export function exportSingleInvoiceToExcel(doc) {
+  const inv = doc?.invoiceData;
+  if (!inv) return;
+
+  const summaryRows = [
+    { Campo: 'Estado', Valor: doc.status || '' },
+    { Campo: 'Archivo', Valor: doc.fileName || '' },
+    { Campo: 'Proveedor', Valor: inv.supplierName || '' },
+    { Campo: 'RUC / Tax ID', Valor: inv.supplierTaxId || '' },
+    { Campo: 'N° Comprobante', Valor: inv.invoiceNumber || '' },
+    { Campo: 'Fecha Emisión', Valor: inv.issueDate || '' },
+    { Campo: 'Moneda', Valor: inv.currency || '' },
+    { Campo: 'Subtotal', Valor: toNumberOrEmpty(inv.subtotal) },
+    { Campo: 'Impuestos', Valor: toNumberOrEmpty(inv.taxAmount) },
+    { Campo: 'Total', Valor: toNumberOrEmpty(inv.totalAmount) },
+    { Campo: 'Discrepancias', Valor: (doc.discrepancies || []).join(' | ') || 'Ninguna' },
+    { Campo: 'Document ID', Valor: doc.documentId || '' },
+  ];
+
+  const itemRows = (inv.items || []).map((item) => ({
+    Descripción: item.description || '',
+    Cantidad: toNumberOrEmpty(item.quantity),
+    'Precio Unitario': toNumberOrEmpty(item.unitPrice),
+    'Total Línea': toNumberOrEmpty(item.lineTotal),
+  }));
+
+  const workbook = XLSX.utils.book_new();
+
+  const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+  summarySheet['!cols'] = autoFitColumns(summaryRows);
+  XLSX.utils.book_append_sheet(workbook, summarySheet, 'Resumen');
+
+  if (itemRows.length > 0) {
+    const itemsSheet = XLSX.utils.json_to_sheet(itemRows);
+    itemsSheet['!cols'] = autoFitColumns(itemRows);
+    XLSX.utils.book_append_sheet(workbook, itemsSheet, 'Items');
+  }
+
+  const safeNum = (inv.invoiceNumber || doc.documentId).replace(/[^a-zA-Z0-9._-]/g, '_');
+  XLSX.writeFile(workbook, `veridoc-${safeNum}.xlsx`);
+}
+
+// =============================================================================
+// Exportación a CSV (UTF-8 con BOM) y Copiado JSON
+// =============================================================================
 export function exportDocumentsToCsv(documents) {
   const headers = [
     'Estado',

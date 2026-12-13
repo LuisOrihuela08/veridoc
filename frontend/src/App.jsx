@@ -5,6 +5,7 @@ import {
   Clock,
   Cpu,
   Download,
+  FileSpreadsheet,
   FileText,
   Layers,
   Loader2,
@@ -22,7 +23,7 @@ import {
 import DocumentUploader from './components/DocumentUploader';
 import SplitViewer from './components/SplitViewer';
 import StatusBadge from './components/StatusBadge';
-import { exportDocumentsToCsv } from './utils/exportUtils';
+import { exportDocumentsToCsv, exportDocumentsToExcel } from './utils/exportUtils';
 
 const NAV_FILTERS = [
   { value: '', label: 'Todos los documentos', Icon: Layers },
@@ -269,12 +270,22 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => exportDocumentsToExcel(filteredDocuments)}
+                  disabled={filteredDocuments.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#3ecf8e]/40 bg-[#0d281e] px-3 py-1.5 text-xs font-medium text-[#3ecf8e] transition hover:bg-[#3ecf8e] hover:text-[#0a0a0a] disabled:opacity-40"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  Excel (.xlsx)
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => exportDocumentsToCsv(filteredDocuments)}
                   disabled={filteredDocuments.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#3ecf8e]/35 bg-[#0d281e] px-3 py-1.5 text-xs font-medium text-[#3ecf8e] transition hover:bg-[#3ecf8e] hover:text-[#0a0a0a] disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#262626] bg-[#141414] px-3 py-1.5 text-xs font-medium text-neutral-300 transition hover:border-[#3ecf8e]/50 hover:text-[#3ecf8e] disabled:opacity-40"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Exportar CSV (Excel)
+                  CSV
                 </button>
 
                 <button
