@@ -29,7 +29,7 @@ flowchart LR
 | Capa | Tecnologías |
 |---|---|
 | **Backend** | Java 17 LTS, Spring Boot 4.2, Spring Cloud AWS 4.2 (`s3`, `sqs`, `dynamodb`), Spring AI 2.1 (`BeanOutputConverter`), AWS SDK v2 (`textract`, `sfn`), Swagger UI (`springdoc-openapi 3.2`) |
-| **IA & Validación** | Amazon Textract (`AnalyzeExpense`), Groq API (`llama-3.3-70b-versatile`, `temperature: 0.0`) en `prod`, Ollama (`llama3.2`) en `local`, `BigDecimal` con tolerancia `0.02` |
+| **IA & Validación** | Amazon Textract (`AnalyzeExpense`), Groq API (`openai/gpt-oss-120b`, `temperature: 0.0`) en `prod`, Ollama (`llama3.2`) en `local`, `BigDecimal` con tolerancia `0.02` |
 | **Orquestación & Datos** | Amazon S3 (anti-loop `raw/` y `archive/`), EventBridge, AWS Step Functions (ASL), SQS + DLQ, SNS, DynamoDB |
 | **Cómputo & Red AWS** | Amazon ECR, EC2 `c7i-flex.large` (Amazon Linux 2023, EBS `20 GB gp3` cifrado), IAM Instance Profile Least Privilege, AWS SSM (sin SSH puerto 22), SSM Parameter Store (`GROQ_API_KEY`), CloudFront HTTPS |
 | **Frontend** | React 19, Vite 6, Tailwind CSS v4 (consola oscura negro/verde), carga por lotes, visor lado a lado, aprobación manual, exportación CSV (Excel) y JSON, AWS Amplify Hosting |
