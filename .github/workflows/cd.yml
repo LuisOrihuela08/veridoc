@@ -45,14 +45,16 @@ jobs:
         id: state_bucket
         run: |
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "::add-mask::${ACCOUNT_ID}"
           BUCKET_NAME="${{ secrets.TF_STATE_BUCKET }}"
           if [ -z "$BUCKET_NAME" ]; then
             BUCKET_NAME="veridoc-tfstate-${ACCOUNT_ID}-${AWS_REGION}"
           fi
+          echo "::add-mask::${BUCKET_NAME}"
           echo "bucket=${BUCKET_NAME}" >> "$GITHUB_OUTPUT"
 
           if ! aws s3api head-bucket --bucket "$BUCKET_NAME" 2>/dev/null; then
-            echo "Creando bucket para Terraform state: $BUCKET_NAME"
+            echo "Creando bucket remoto para Terraform state..."
             if [ "$AWS_REGION" = "us-east-1" ]; then
               aws s3api create-bucket --bucket "$BUCKET_NAME"
             else
@@ -89,12 +91,27 @@ jobs:
         id: tf_out
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: |
-          echo "ecr_repo_url=$(terraform output -raw ecr_repository_url)" >> "$GITHUB_OUTPUT"
-          echo "ec2_instance_id=$(terraform output -raw ec2_instance_id)" >> "$GITHUB_OUTPUT"
-          echo "api_https_url=$(terraform output -raw api_https_url)" >> "$GITHUB_OUTPUT"
-          echo "frontend_https_url=$(terraform output -raw frontend_https_url)" >> "$GITHUB_OUTPUT"
-          echo "amplify_app_id=$(terraform output -raw amplify_app_id)" >> "$GITHUB_OUTPUT"
-          echo "s3_bucket=$(terraform output -raw s3_bucket_name)" >> "$GITHUB_OUTPUT"
+          ECR_REPO_URL=$(terraform output -raw ecr_repository_url)
+          EC2_INSTANCE_ID=$(terraform output -raw ec2_instance_id)
+          API_HTTPS_URL=$(terraform output -raw api_https_url)
+          FRONTEND_HTTPS_URL=$(terraform output -raw frontend_https_url)
+          AMPLIFY_APP_ID=$(terraform output -raw amplify_app_id)
+          S3_BUCKET=$(terraform output -raw s3_bucket_name)
+
+          # Enmascarar URLs e IDs de AWS en los logs públicos de GitHub Actions
+          echo "::add-mask::${ECR_REPO_URL}"
+          echo "::add-mask::${EC2_INSTANCE_ID}"
+          echo "::add-mask::${API_HTTPS_URL}"
+          echo "::add-mask::${FRONTEND_HTTPS_URL}"
+          echo "::add-mask::${AMPLIFY_APP_ID}"
+          echo "::add-mask::${S3_BUCKET}"
+
+          echo "ecr_repo_url=${ECR_REPO_URL}" >> "$GITHUB_OUTPUT"
+          echo "ec2_instance_id=${EC2_INSTANCE_ID}" >> "$GITHUB_OUTPUT"
+          echo "api_https_url=${API_HTTPS_URL}" >> "$GITHUB_OUTPUT"
+          echo "frontend_https_url=${FRONTEND_HTTPS_URL}" >> "$GITHUB_OUTPUT"
+          echo "amplify_app_id=${AMPLIFY_APP_ID}" >> "$GITHUB_OUTPUT"
+          echo "s3_bucket=${S3_BUCKET}" >> "$GITHUB_OUTPUT"
 
       - name: Login to Amazon ECR
         if: ${{ inputs.action == 'deploy' }}
@@ -191,11 +208,11 @@ jobs:
           {
             echo "## VeriDoc desplegado correctamente en AWS"
             echo ""
-            echo "- **Frontend HTTPS (AWS Amplify):** \`${{ steps.tf_out.outputs.frontend_https_url }}\`"
-            echo "- **API HTTPS (CloudFront → EC2:8080):** \`${{ steps.tf_out.outputs.api_https_url }}\`"
-            echo "- **Swagger UI:** \`${{ steps.tf_out.outputs.api_https_url }}/swagger-ui-custom.html\`"
-            echo "- **EC2 Instance ID (SSM):** \`${{ steps.tf_out.outputs.ec2_instance_id }}\`"
-            echo "- **S3 Bucket:** \`${{ steps.tf_out.outputs.s3_bucket }}\`"
+            echo "- Infraestructura aprovisionada con Terraform (9 módulos)."
+            echo "- Backend Docker desplegado en Amazon EC2 vía AWS SSM (cero SSH)."
+            echo "- Frontend compilado y publicado en AWS Amplify Hosting."
+            echo ""
+            echo "> Por seguridad en repositorio público, las URLs e IDs de AWS se mantienen ocultos en los logs. Consúltalos directamente en tu consola de AWS (Amplify / CloudFront)."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # ========================================================================
